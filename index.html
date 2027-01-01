@@ -34,7 +34,7 @@ nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(520px,
 .back{position:fixed;inset:0;background:#0008;display:none;align-items:flex-end;justify-content:center;z-index:20}.back.show{display:flex}.sheet{background:var(--bg);width:min(520px,100%);max-height:92vh;overflow:auto;border-radius:24px 24px 0 0;padding:18px 18px calc(22px + env(safe-area-inset-bottom))}
 .cover{position:fixed;inset:0;background:var(--bg);z-index:30;display:flex;align-items:center;justify-content:center;padding:22px}.cover>div{width:min(420px,100%)}
 .empty{padding:20px;text-align:center;color:var(--muted)}
-[hidden]{display:none!important}</style></head><body>
+[hidden]{display:none!important}.two{grid-template-columns:repeat(2,minmax(0,1fr))}.two>*{min-width:0}input[type=date],input[type=month],input[type=time]{-webkit-appearance:none;appearance:none;min-height:46px;max-width:100%}.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center}.cal button{min-height:54px;padding:2px 0;border-radius:8px;display:flex;flex-direction:column;align-items:center;font-size:12px;overflow:hidden}.cal i{font-style:normal;font-size:9px;line-height:1.3;white-space:nowrap}.cal .now{background:var(--soft)}.cal .sel{outline:2px solid var(--acc)}.cal.mini button{min-height:30px;font-size:9px}.cal.mini i{font-size:6px}</style></head><body>
 <div class="app"><header><div><b id="title">Home</b><br><small id="sync">JAS</small></div></header><main id="screen"></main></div>
 <button class="fab" aria-label="Add" onclick="addMenu()">＋</button><nav><button data-v="home" onclick="go('home')"><span>⌂</span>Home</button><button data-v="activity" onclick="go('activity')"><span>⇄</span>Activity</button><button data-v="accounts" onclick="go('accounts')"><span>▣</span>Accounts</button><button data-v="budgets" onclick="go('budgets')"><span>◔</span>Budgets</button><button data-v="invest" onclick="go('invest')"><span>↗</span>Invest</button><button data-v="more" onclick="go('more')"><span>•••</span>More</button></nav>
 <div class="back" id="modal" onclick="if(event.target===this)closeForm()"><div class="sheet"><h2 id="ftitle"></h2><div id="fields"></div><div class="bad" id="ferr"></div><div class="two"><button class="btn wide" onclick="closeForm()">Cancel</button><button class="btn primary wide" id="save" onclick="saveForm()">Save</button></div></div></div>
@@ -43,6 +43,7 @@ nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(520px,
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<datalist id="contacts"></datalist>
 <script>
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -57,7 +58,7 @@ const CATS=["Groceries","Dining","Shopping","Transport","Bills","Health","Rent",
 const KINDS=["Mutual fund","Stocks","NPS","EPF","PPF","Gold ETF","Sovereign Gold Bond","Physical gold","FD","RD","Crypto","Other"];
 const HUES=["#4256d8","#1fa37a","#e0912f","#d5493f","#8a5cd6","#1893b8","#c2558f","#7a8b2e","#8a6d55","#5d7290","#b0a020","#999"];
 
-const EMPTY={accounts:[],tx:[],budgets:[],goals:[],held:[],splits:[],reminders:[],debts:[],holdings:[],recurring:[]};
+const EMPTY={accounts:[],tx:[],budgets:[],goals:[],held:[],splits:[],reminders:[],debts:[],holdings:[],recurring:[],contacts:[],categories:[]};
 function seed(){const d=structuredClone(EMPTY);d.v=3;const m=today().slice(0,8)+"01";
  d.accounts=[{name:"HDFC Salary",type:"Bank",openingBalance:250000},{name:"ICICI Savings",type:"Bank",openingBalance:90000},{name:"Cash wallet",type:"Cash",openingBalance:6000},{name:"Sample credit card",type:"Credit card",openingBalance:4000,dueDay:15}];
  d.tx=[{name:"Monthly salary",cat:"Salary",account:"HDFC Salary",amount:125000,type:"Income",date:m},{name:"Groceries",cat:"Groceries",account:"ICICI Savings",amount:4250,type:"Expense",date:m}];
@@ -66,13 +67,13 @@ function seed(){const d=structuredClone(EMPTY);d.v=3;const m=today().slice(0,8)+
  d.holdings=[{name:"Sample index fund",kind:"Mutual fund",invested:120000,value:134000},{name:"Sample NPS Tier I",kind:"NPS",invested:80000,value:91500},{name:"Sample gold ETF",kind:"Gold ETF",invested:25000,value:29800}];
  d.debts=[{name:"Sample home loan",original:300000,outstanding:210000,emi:12500,months:18}];return d}
 
-let data,view="home",month=today().slice(0,7),txType="All",filters={q:"",account:"",cat:"",from:today(),to:today(),min:"",max:""};
+let data,view="home",month=today().slice(0,7),txType="All",filters={q:"",account:"",cat:"",from:"",to:"",min:"",max:""};
 try{data=JSON.parse(localStorage.getItem("moneta_demo"))}catch(e){}data=data||seed();
 
 /* ---------- ledger ---------- */
 const isCard=a=>a.type==="Credit card";
 const heldType=d=>d==="Lent"?"Lend":d==="Borrowed"?"Borrow":"Money Held";
-function flows(t){const amt=Number(t.amount||0),p=String(t.account||"").split(" → ");if(p.length===2)return [[p[0],-amt],[p[1],amt]];let sign=["Income","Borrow","Money Held","Redeem"].includes(t.type)?1:-1;if(t.settle)sign=t.type==="Lend"||t.type==="Split"?1:-1;return [[p[0],sign*amt]]}
+function flows(t){const amt=Number(t.amount||0),p=String(t.account||"").split(" → ");if(p.length===2)return [[p[0],-amt],[p[1],amt]];let sign=["Income","Borrow","Money Held","Redeem","Refund"].includes(t.type)?1:-1;if(t.settle)sign=t.type==="Lend"||t.type==="Split"?1:-1;return [[p[0],sign*amt]]}
 const delta=(a,f)=>isCard(a)?-f:f;
 const isoDate=v=>{v=String(v||"");if(/^\d{4}-\d{2}-\d{2}$/.test(v))return v;const m=v.match(/(\d{1,2})\s+([A-Za-z]{3})/);if(!m)return today();const k="JanFebMarAprMayJunJulAugSepOctNovDec".indexOf(m[2])/3+1;return `2026-${String(k||12).padStart(2,"0")}-${m[1].padStart(2,"0")}`};
 function migrate(){
@@ -89,7 +90,7 @@ function migrate(){
  data.v=3;
 }
 let balances=new Map();
-const ordered=()=>data.tx.map((t,i)=>({t,i})).sort((x,y)=>x.t.date.localeCompare(y.t.date)||y.i-x.i).map(x=>x.t);
+const ordered=()=>data.tx.map((t,i)=>({t,i})).sort((x,y)=>x.t.date.localeCompare(y.t.date)||timeOf(x.t).localeCompare(timeOf(y.t))||y.i-x.i).map(x=>x.t);
 function recalc(){migrate();balances=new Map();const by=new Map(data.accounts.map(a=>{a.balance=Number(a.openingBalance||0);return [a.name,a]}));ordered().forEach(t=>{const seen=[];flows(t).forEach(([n,f])=>{const a=by.get(n);if(!a)return;a.balance=round(a.balance+delta(a,f));seen.push([n,a.balance,isCard(a)])});balances.set(t,seen)})}
 
 /* ---------- numbers ---------- */
@@ -97,14 +98,14 @@ const owed=s=>sum(s.people||[],p=>p.share);
 const myShare=s=>Math.max(0,round(s.total-owed(s)));
 const inMonth=(t,m=month)=>t.date.startsWith(m);
 /* spending entries for a month: gross = paid, net = your own share */
-function spending(m=month){return data.tx.filter(t=>inMonth(t,m)&&!t.settle&&(t.type==="Expense"||t.type==="Split")).map(t=>{const s=t.type==="Split"&&data.splits.find(s=>s.id===t.splitId);return {cat:t.cat||"Other",gross:Number(t.amount),net:s?myShare(s):Number(t.amount),pending:s?sum(s.people.filter(p=>!p.done),p=>p.share):0,split:!!s}})}
+function spending(m=month){return data.tx.filter(t=>inMonth(t,m)&&!t.settle&&["Expense","Split","Refund"].includes(t.type)).map(t=>{const s=t.type==="Split"&&data.splits.find(s=>s.id===t.splitId);return {cat:t.cat||"Other",gross:(t.type==="Refund"?-1:1)*t.amount,net:s?myShare(s):(t.type==="Refund"?-1:1)*t.amount,pending:s?sum(s.people.filter(p=>!p.done),p=>p.share):0,split:!!s}})}
 const income=(m=month)=>sum(data.tx.filter(t=>inMonth(t,m)&&t.type==="Income"),t=>t.amount);
 const spent=(m=month)=>sum(spending(m),x=>x.net);
 const invested=(m=month)=>sum(data.tx.filter(t=>inMonth(t,m)&&t.type==="Invest"),t=>t.amount);
 function worth(){const bank=sum(data.accounts.filter(a=>!isCard(a)),a=>a.balance),card=sum(data.accounts.filter(isCard),a=>a.balance),inv=sum(data.holdings,h=>h.value),loan=sum(data.debts,d=>d.outstanding);
  const pend=d=>sum(data.held.filter(h=>!h.done&&h.direction===d),h=>h.amount),split=sum(data.splits,s=>sum(s.people.filter(p=>!p.done),p=>p.share));
  const toGet=round(pend("Lent")+split),toGive=round(pend("Borrowed")+pend("Held for someone"));return {bank,card,inv,loan,toGet,toGive,net:round(bank-card+inv-loan+toGet-toGive)}}
-const dueRecurring=()=>data.recurring.filter(r=>r.last!==today().slice(0,7));
+const dueRecurring=()=>data.recurring.filter(r=>{const m=today().slice(0,7);return r.last!==m&&(!r.from||r.from<=m)&&(!r.until||m<=r.until)});
 
 /* ---------- UI helpers ---------- */
 const row=(icon,title,sub,right="",acts="",extra="")=>`<div class="row">${icon?`<div class="ico">${icon}</div>`:""}<div class="grow"><b>${title}</b><br><small>${sub}</small>${extra}${acts?`<div class="acts">${acts}</div>`:""}</div><div class="amt">${right}</div></div>`;
@@ -127,16 +128,15 @@ home(){const w=worth(),inc=income(),exp=spent(),due=dueRecurring();
  const coming=[...data.accounts.filter(a=>isCard(a)&&a.dueDay&&a.balance>0).map(a=>row("💳",esc(a.name)+" bill",`Due on day ${a.dueDay} of the month`,money(a.balance),btn("Pay bill",`payCard(${data.accounts.indexOf(a)})`,"primary"))),
  ...due.map(r=>row("🔁",esc(r.name),`${r.type} · day ${r.day}`,money(r.amount),btn("Record",`recordRecurring('${r.id}')`,"primary")+btn("Skip month",`skip('${r.id}')`))),
  ...data.reminders.filter(r=>!r.done).map(r=>row("◷",esc(r.title),r.due||"No date",r.amount?money(r.amount):"",btn("Done",`doneReminder('${r.id}')`)))];
- return monthBar()+`<div class="hero"><small>Net worth today</small><div class="big">${money(w.net)}</div><div class="trio"><div><small>Income</small><b>${money(inc)}</b></div><div><small>Spent (your share)</small><b>${money(exp)}</b></div><div><small>Saved</small><b>${money(inc-exp)}</b></div></div></div>
- <div class="two" style="margin-top:10px"><div class="stat"><small>Invested this month</small><b>${money(invested())}</b></div><div class="stat"><small>Savings rate</small><b>${inc?Math.round((inc-exp)/inc*100)+"%":"–"}</b></div></div>`
+ return monthBar()+`<div class="hero"><small>Net worth today</small><div class="big">${money(w.net)}</div><div class="trio"><div><small>Income</small><b>${money(inc)}</b></div><div><small>Spent (your share)</small><b>${money(exp)}</b></div><div><small>Saved${inc?" · "+Math.round((inc-exp)/inc*100)+"%":""}</small><b>${money(inc-exp)}</b></div></div></div>${summary()}`
  +head("Coming up","＋ Reminder","reminderForm()")+card(coming,"Nothing due.")
  +head("Accounts","All ›","go('accounts')")+card(data.accounts.map(a=>row(isCard(a)?"💳":a.type==="Cash"?"👛":"🏦",esc(a.name),esc(a.type),money(a.balance)+(isCard(a)?"<small>due</small>":""))),"Add your first account.")
  +head("Recent activity","All ›","go('activity')")+card(ordered().reverse().slice(0,4).map(t=>txRow(t,false)),"No activity yet.")},
 activity(){const opts=(list,sel,all)=>`<option value="">${all}</option>`+list.map(x=>`<option ${x===sel?"selected":""}>${esc(x)}</option>`).join("");
  const f=(k,l,type)=>`<label id="f_${k}">${l}<input type="${type}" value="${esc(filters[k])}" oninput="filters.${k}=this.value;list()"></label>`;
- return `<div class="chips">${["All","Income","Expense","Transfer","Split","Lend","Borrow","Money Held","Invest","Redeem"].map(x=>`<button class="chip ${x===txType?"on":""}" onclick="txType='${x}';render()">${x}</button>`).join("")}</div>
+ return `<div class="chips">${["All","Income","Expense","Refund","Transfer","Split","Lend","Borrow","Money Held","Invest","Redeem"].map(x=>`<button class="chip ${x===txType?"on":""}" onclick="txType='${x}';render()">${x}</button>`).join("")}</div>
  <div class="chips">${btn("Today","range(today(),today())")}${btn("This month","range(today().slice(0,8)+'01',today())")}${btn("All dates","range('','')")}</div>
- ${f("q","Search","search")}<div class="two"><label id="f_account">Account<select onchange="filters.account=this.value;list()">${opts(data.accounts.map(a=>a.name),filters.account,"All accounts")}</select></label><label id="f_cat">Category<select onchange="filters.cat=this.value;list()">${opts([...new Set(data.tx.map(t=>t.cat).filter(Boolean))],filters.cat,"All categories")}</select></label>${f("from","From date","date")}${f("to","To date","date")}${f("min","Min amount","number")}${f("max","Max amount","number")}</div>
+ ${f("q","Search","search")}<div class="two"><label id="f_account">Account<select onchange="filters.account=this.value;list()">${opts(data.accounts.map(a=>a.name),filters.account,"All accounts")}</select></label><label id="f_cat">Category<select onchange="filters.cat=this.value;list()">${opts([...new Set([...CATS,...data.tx.map(t=>t.cat).filter(Boolean)])],filters.cat,"All categories")}</select></label>${f("from","From date","date")}${f("to","To date","date")}${f("min","Min amount","number")}${f("max","Max amount","number")}</div>
  <small id="count"></small><button class="clear" id="clear" onclick="clearFilters()"></button><div class="card" id="txList"></div>`},
 accounts(){const w=worth();return `<div class="hero"><small>Bank & cash</small><div class="big">${money(w.bank)}</div><small>Credit card due ${money(w.card)} · To receive ${money(w.toGet)} · To give back ${money(w.toGive)}</small></div>`
  +head("Accounts & cards","＋ Add","accountForm()")+card(data.accounts.map((a,i)=>row(isCard(a)?"💳":a.type==="Cash"?"👛":"🏦",esc(a.name),`${esc(a.type)} · Opening ${money(a.openingBalance)}${isCard(a)&&a.dueDay?" · Due day "+a.dueDay:""}`,money(a.balance)+`<small>${isCard(a)?"due":"balance"}</small>`,btn("✎ Edit",`accountForm(${i})`)+btn("⌫ Delete",`removeAccount(${i})`))),"No accounts yet.")
@@ -158,18 +158,18 @@ insights(){const list=spending(),total=sum(list,x=>x.net),cats=[...new Set(list.
 goals(){return head("Savings goals","＋ Add","goalForm()")+card(data.goals.map((g,i)=>{const p=g.target?g.saved/g.target*100:0;return row("◎",esc(g.name),`${money(g.saved)} of ${money(g.target)} · ${esc(g.date||"No date")}`,Math.round(p)+"%",btn("✎ Edit",`goalForm(${i})`)+btn("⌫ Delete",`removeAt('goals',${i})`)+move("goals",i),bar(p,p<=50?"warn":p<100?"acc":"good"))}),"Create your first goal.")},
 people(){return head("Lent, borrowed & held","＋ Add","heldForm()")+card(data.held.map(h=>row("🤝",esc(h.direction+" · "+h.name),`${esc(h.account)} · ${h.done?"Settled":"Pending"}${h.due?" · due "+h.due:""}`,money(h.amount),(h.done?"":btn("Settle",`settleHeld('${h.id}')`,"primary")+btn("✎ Edit",`heldForm('${h.id}')`))+btn("⌫ Delete",`remove('held','${h.id}')`))),"Nothing recorded.")
  +head("Split expenses","＋ Add","splitForm()")+card(data.splits.map(s=>row("➗",esc(s.title),`${esc(s.account)} · Paid ${money(s.total)} · Your share ${money(myShare(s))}`,"",btn("✎ Edit",`splitForm('${s.id}')`)+btn("⌫ Delete",`remove('splits','${s.id}')`),s.people.map((p,j)=>`<div class="acts">${esc(p.name)} · ${money(p.share)} ${p.done?'<b class="good">Received</b>':btn("Mark received",`settleSplit('${s.id}',${j})`)}</div>`).join(""))),"No splits yet.")},
-recurring(){return head("Recurring entries","＋ Add","recurringForm()")+card(data.recurring.map(r=>row("🔁",esc(r.name),`${r.type} · day ${r.day} · ${r.last===today().slice(0,7)?"done this month":"pending"}`,money(r.amount),ed("recurringForm",r.id,"recurring"))),"Add salary, rent, SIPs and EMIs once. Record them each month in one tap.")},
+recurring(){return head("Recurring entries","＋ Add","recurringForm()")+card(data.recurring.map(r=>row("🔁",esc(r.name),`${r.type} · day ${r.day} · ${rstat(r)}`,money(r.amount),ed("recurringForm",r.id,"recurring"))),"Add salary, rent, SIPs and EMIs once. Record them each month in one tap.")},
 more(){const item=(i,t,s,v)=>`<div onclick="go('${v}')" style="cursor:pointer">${row(i,t,s,"›")}</div>`;
- return card([item("◎","Goals","Savings targets","goals"),item("▤","Insights","Charts and trends","insights"),item("🤝","People & splits","Lent, borrowed, held, split","people"),item("🔁","Recurring","Salary, rent, SIP, EMI","recurring")],"")
+ return card([item("▦","Calendar","Monthly and yearly view","calendar"),item("☰","Categories","Fixed and variable","categories"),item("◷","Reminders","Pending and completed","reminders"),item("◎","Goals","Savings targets","goals"),item("▤","Insights","Charts and trends","insights"),item("🤝","People & splits","Lent, borrowed, held, split","people"),item("🔁","Recurring","Salary, rent, SIP, EMI","recurring")],"")
  +head("Settings")+`<div class="card" style="padding:14px"><label>Theme<select onchange="setTheme(this.value)"><option value="light">Light</option><option value="dark" ${localStorage.getItem("moneta_theme")==="dark"?"selected":""}>Dark</option></select></label>
  ${btn(localStorage.getItem("jas_pin")?"Remove app PIN":"Set app PIN","togglePin()","wide")}${btn("Download full backup (JSON)","exportBackup()","wide")}${btn("Restore from backup (JSON)","pick('.json',restore)","wide")}${btn("Export transactions (CSV)","exportCSV()","wide")}${btn("Import transactions (CSV)","pick('.csv',importCSV)","wide")}${btn("Load sample data","loadSample()","wide")}${btn("Start with empty data","wipe()","wide")}${btn("Sign out","signOut()","wide")}</div>`}
 };
 function donut(items){const total=sum(items,x=>x.v);let at=0;return `<div class="donut" style="background:conic-gradient(${items.map(x=>{const a=at;at+=x.v/total*100;return `${x.c} ${a}% ${at}%`}).join(",")})"></div>`}
 const TITLES={home:"Home",activity:"Activity",accounts:"Accounts",budgets:"Budgets",invest:"Investments",more:"More",goals:"Goals",insights:"Insights",people:"People & splits",recurring:"Recurring"};
-function render(){recalc();$("title").textContent=TITLES[view];$("screen").innerHTML=screens[view]();document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===view||(b.dataset.v==="more"&&["goals","insights","people","recurring"].includes(view))));if(view==="activity")list()}
+function render(){recalc();$("title").textContent=TITLES[view];$("screen").innerHTML=screens[view]();document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===view||(b.dataset.v==="more"&&["goals","insights","people","recurring","reminders","categories","calendar"].includes(view))));if(view==="activity")list()}
 function go(v){view=v;render();window.scrollTo(0,0)}
 function list(){let a=ordered().reverse();const all=a.length,f=filters;if(txType!=="All")a=a.filter(t=>t.type===txType);
- a=a.filter(t=>(!f.q||(t.name+" "+t.cat+" "+t.account).toLowerCase().includes(f.q.toLowerCase()))&&(!f.account||flows(t).some(x=>x[0]===f.account))&&(!f.cat||t.cat===f.cat)&&(!f.from||t.date>=f.from)&&(!f.to||t.date<=f.to)&&(!f.min||t.amount>=+f.min)&&(!f.max||t.amount<=+f.max));
+ a=a.filter(t=>(!f.q||match(t,f.q))&&(!f.account||flows(t).some(x=>x[0]===f.account))&&(!f.cat||t.cat===f.cat)&&(!f.from||t.date>=f.from)&&(!f.to||t.date<=f.to)&&(!f.min||t.amount>=+f.min)&&(!f.max||t.amount<=+f.max));
  let n=txType!=="All"?1:0;for(const k in f){if(f[k])n++;$("f_"+k).classList.toggle("on",!!f[k])}
  $("clear").className="clear"+(n?" on":"");$("clear").textContent=n?`✕ Clear all filters (${n})`:"Clear all filters";$("count").textContent=`Showing ${a.length} of ${all}`;$("txList").innerHTML=a.map(t=>txRow(t)).join("")||'<div class="empty">No transactions match these filters.</div>'}
 function range(a,b){filters.from=a;filters.to=b;render()}
@@ -185,13 +185,13 @@ const accOpts=()=>data.accounts.map(a=>a.name);
 const need=(v,zero)=>v.name===""?"Enter a name.":!(zero?+v.amount>=0:+v.amount>0)?"Enter a valid amount.":"";
 const upsert=(k,item,obj)=>item?Object.assign(item,obj):data[k].push({id:uid(k[0]),...obj});
 
-function addMenu(){form("Add",[],()=>"",`<div class="two">${[["Expense","txForm('Expense')"],["Income","txForm('Income')"],["Transfer","txForm('Transfer')"],["Split bill","splitForm()"],["Lend / borrow","heldForm()"],["Investment","go('invest')"]].map(([l,c])=>btn(l,"closeForm();"+c,"wide")).join("")}</div>`);$("save").hidden=true}
+function addMenu(){form("Add",[],()=>"",`<div class="two">${[["Expense","txForm('Expense')"],["Refund","txForm('Refund')"],["Income","txForm('Income')"],["Transfer","txForm('Transfer')"],["Split bill","splitForm()"],["Lend / borrow","heldForm()"],["Investment","go('invest')"]].map(([l,c])=>btn(l,"closeForm();"+c,"wide")).join("")}</div>`);$("save").hidden=true}
 function txForm(type,preset={},after){const t=preset,parts=String(t.account||"").split(" → ");if(!accOpts().length)return alert("Add an account first.");
  const f=[["name","Description","text",t.name],["amount","Amount (₹)","number",t.amount],["cat","Category","select",t.cat,[...new Set([...(type==="Income"?INCOME:type==="Transfer"?["Savings","Card payment","Account transfer"]:CATS),...(t.cat?[t.cat]:[])])]],["account",type==="Transfer"?"From account":"Account","select",parts[0],accOpts()]];
  if(type==="Transfer")f.push(["to","To account","select",parts[1]||accOpts()[1],accOpts()],["goal","Savings goal (optional)","select",t.goal||"",[["","No goal"],...data.goals.map(g=>g.name)]]);
- f.push(["date","Date","date",t.date||today()]);
+ f.push(["date","Date","date",t.date||today()],["time","Time","time",t.id?timeOf(t):new Date().toTimeString().slice(0,5)]);
  form((t.id?"Edit ":"Add ")+type.toLowerCase(),f,v=>{if(need(v))return need(v);if(!v.date)return "Pick a date.";if(type==="Transfer"&&v.account===v.to)return "Choose two different accounts.";
-  const o={name:v.name,amount:+v.amount,cat:v.cat,account:type==="Transfer"?v.account+" → "+v.to:v.account,type,date:v.date,goal:v.goal||null};
+  const o={name:v.name,amount:+v.amount,cat:v.cat,account:type==="Transfer"?v.account+" → "+v.to:v.account,type,date:v.date,time:v.time,goal:v.goal||null};
   const old=t.id&&data.tx.find(x=>x.id===t.id);goalAdd(old&&old.goal,-(old?old.amount:0));goalAdd(o.goal,o.amount);
   if(old){if(old.debtId){const d=data.debts.find(d=>d.id===old.debtId);if(d){d.outstanding=Math.max(0,round(d.outstanding+old.principal-o.amount));old.principal=o.amount}}Object.assign(old,o)}else data.tx.unshift({id:uid("t"),...o});if(after)after()})}
 function goalAdd(name,n){const g=data.goals.find(g=>g.name===name);if(g)g.saved=round(g.saved+n)}
@@ -222,7 +222,7 @@ function tradeForm(id,type,preset,after){const h=data.holdings.find(x=>x.id===id
  const dValue=type==="Invest"?n:-n,dInvested=type==="Invest"?n:-round(h.value?h.invested*n/h.value:0);h.value=round(h.value+dValue);h.invested=round(h.invested+dInvested);
  data.tx.unshift({id:uid("t"),name:type+" · "+h.name,cat:h.kind,account:v.account,amount:n,type,date:v.date||today(),holdingId:h.id,dValue,dInvested});if(after)after()})}
 
-function budgetForm(i){const b=data.budgets[i];form(b?"Edit budget":"Add budget",[["name","Category","select",b?.name||"Groceries",[...new Set([...CATS,...data.budgets.map(b=>b.name),...data.tx.filter(t=>t.type==="Expense").map(t=>t.cat)])]],["amount","Monthly limit","number",b?.limit],["kind","Type","select",b?.kind||"Variable",["Fixed","Variable"]]],v=>{if(need(v))return need(v);if(data.budgets.some((x,j)=>j!==i&&catKey(x.name)===catKey(v.name)))return "That budget already exists.";const o={name:v.name,limit:+v.amount,kind:v.kind};b?Object.assign(b,o):data.budgets.push(o)})}
+function budgetForm(i){const b=data.budgets[i];form(b?"Edit budget":"Add budget",[["name","Category","select",b?.name||"Groceries",[...new Set([...CATS,...data.budgets.map(b=>b.name),...data.tx.filter(t=>t.type==="Expense").map(t=>t.cat)])]],["amount","Limit (Fixed: per month, Variable: per year)","number",b?.limit]],v=>{if(need(v))return need(v);if(data.budgets.some((x,j)=>j!==i&&catKey(x.name)===catKey(v.name)))return "That budget already exists.";const o={name:v.name,limit:+v.amount,kind:kindOf(v.name)};b?Object.assign(b,o):data.budgets.push(o)})}
 function goalForm(i){const g=data.goals[i];form(g?"Edit goal":"Add goal",[["name","Goal name","text",g?.name],["amount","Target","number",g?.target],["saved","Already saved","number",g?.saved??0],["date","Target month (e.g. Jun 2027)","text",g?.date]],v=>{if(need(v))return need(v);if(g&&g.name!==v.name)data.tx.forEach(t=>{if(t.goal===g.name)t.goal=v.name});const o={name:v.name,target:+v.amount,saved:+v.saved||0,date:v.date};g?Object.assign(g,o):data.goals.push(o)})}
 function reminderForm(){form("Add reminder",[["name","Title","text"],["amount","Amount (optional)","number"],["due","Due date","date"]],v=>{if(!v.name)return "Enter a title.";data.reminders.push({id:uid("r"),title:v.name,amount:+v.amount||0,due:v.due,done:false})})}
 function doneReminder(id){data.reminders.find(r=>r.id===id).done=true;persist()}
@@ -231,7 +231,7 @@ function heldForm(id){const h=data.held.find(x=>x.id===id);if(!accOpts().length)
  if(h){Object.assign(h,o);data.tx.filter(t=>t.heldId===h.id).forEach(t=>Object.assign(t,entry))}else{const hid=uid("h");data.held.push({id:hid,...o,done:false});data.tx.unshift({id:uid("t"),...entry,date:today(),heldId:hid})}})}
 function settleHeld(id){const h=data.held.find(x=>x.id===id);h.done=true;data.tx.unshift({id:uid("t"),name:"Settled · "+h.name,cat:"Money held",account:h.account,amount:h.amount,type:heldType(h.direction),date:today(),heldId:h.id,settle:true});persist()}
 
-const personRow=p=>`<div class="two person"><input placeholder="Name" value="${esc(p?.name)}" ${p?.done?"readonly":""}><input type="number" step="any" placeholder="Their share" value="${p?.share??""}" ${p?.done?"readonly":""}></div>`;
+const personRow=p=>`<div class="two person"><input placeholder="Name" list="contacts" value="${esc(p?.name)}" ${p?.done?"readonly":""}><input type="number" step="any" placeholder="Their share" value="${p?.share??""}" ${p?.done?"readonly":""}></div>`;
 function splitForm(id){const s=data.splits.find(x=>x.id===id);if(!accOpts().length)return alert("Add an account first.");const t=s&&data.tx.find(x=>x.splitId===id&&!x.settle);
  form(s?"Edit split":"Split a bill",[["name","What was it?","text",s?.title],["amount","Total bill you paid","number",s?.total],["account","Paid from","select",s?.account,accOpts()],["cat","Budget category","select",t?.cat||"Bills",[...new Set([...CATS,...(t?[t.cat]:[])])]],["date","Date","date",t?.date||today()],["mode","Split method","select",s?.mode||"Equal",["Equal","Unequal"]],["me","Do you share this bill?","select",s&&!s.withMe?"no":"yes",[["yes","Yes, I have a share"],["no","No, others owe it all"]]]],v=>{
   if(need(v))return need(v);const total=+v.amount,people=[...document.querySelectorAll(".person")].map((e,j)=>{const[n,a]=e.querySelectorAll("input"),was=s?.people[j];return {name:n.value.trim(),share:+a.value||0,done:!!was?.done}}).filter(p=>p.name||p.share);
@@ -245,7 +245,7 @@ function settleSplit(id,j){const s=data.splits.find(x=>x.id===id),p=s.people[j];
 
 function recurringForm(id){const r=data.recurring.find(x=>x.id===id);if(!accOpts().length)return alert("Add an account first.");
  const targets=[["","—"],...data.holdings.map(h=>[h.id,"SIP into "+h.name]),...data.debts.map(d=>[d.id,"EMI for "+d.name])];
- form(r?"Edit recurring":"Add recurring",[["name","Name","text",r?.name],["type","Type","select",r?.type||"Expense",["Expense","Income","Invest","EMI"]],["amount","Amount","number",r?.amount],["account","Account","select",r?.account,accOpts()],["cat","Category (expense or income)","select",r?.cat||"Bills",[...new Set([...CATS,...INCOME])]],["target","Which investment or loan (Invest / EMI only)","select",r?.target||"",targets],["day","Day of month","number",r?.day||1]],v=>{if(need(v))return need(v);if(v.type==="Invest"&&!data.holdings.some(h=>h.id===v.target))return "Choose the investment.";if(v.type==="EMI"&&!data.debts.some(d=>d.id===v.target))return "Choose the loan.";upsert("recurring",r,{name:v.name,type:v.type,amount:+v.amount,account:v.account,cat:v.cat,target:v.target,day:Math.min(31,Math.max(1,parseInt(v.day)||1))})})}
+ form(r?"Edit recurring":"Add recurring",[["name","Name","text",r?.name],["type","Type","select",r?.type||"Expense",["Expense","Income","Invest","EMI"]],["amount","Amount","number",r?.amount],["account","Account","select",r?.account,accOpts()],["cat","Category (expense or income)","select",r?.cat||"Bills",[...new Set([...CATS,...INCOME])]],["target","Which investment or loan (Invest / EMI only)","select",r?.target||"",targets],["day","Day of month","number",r?.day||1],["from","Start month","month",r?.from||thisMonth()],["until","Repeat until month (optional)","month",r?.until||""]],v=>{if(need(v))return need(v);if(v.type==="Invest"&&!data.holdings.some(h=>h.id===v.target))return "Choose the investment.";if(v.type==="EMI"&&!data.debts.some(d=>d.id===v.target))return "Choose the loan.";if(v.until&&v.until<v.from)return "End month is before start month.";upsert("recurring",r,{from:v.from,until:v.until,name:v.name,type:v.type,amount:+v.amount,account:v.account,cat:v.cat,target:v.target,day:Math.min(31,Math.max(1,parseInt(v.day)||1))})})}
 function recordRecurring(id){const r=data.recurring.find(x=>x.id===id),done=()=>r.last=today().slice(0,7);
  if(r.type==="Invest")return data.holdings.some(h=>h.id===r.target)?tradeForm(r.target,"Invest",r,done):alert("That investment was deleted. Edit the recurring entry.");
  if(r.type==="EMI")return data.debts.some(d=>d.id===r.target)?emiForm(r.target,done):alert("That loan was deleted. Edit the recurring entry.");
@@ -262,7 +262,7 @@ function parseCSV(s){const rows=[[]];let c="",q=false;for(let i=0;i<s.length;i++
 function importCSV(text){const[h,...rows]=parseCSV(text.replace(/^\uFEFF/,""));const col=n=>(h||[]).findIndex(x=>x.trim().toLowerCase()===n),ix=["type","name","category","account","amount","date"].map(col);if(ix.includes(-1))return alert("The CSV needs these columns: type, name, category, account, amount, date");
  const seen=new Set(data.tx.map(t=>[t.type,t.name,t.account,t.amount,t.date].join("|"))),add=[];let skipped=0;
  rows.forEach(r=>{const[type,name,cat,account,amt,date]=ix.map(i=>(r[i]||"").trim()),amount=Number(amt.replace(/,/g,""));const key=[type,name,account,amount,date].join("|");
-  if(["Income","Expense"].includes(type)&&name&&amount>0&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&data.accounts.some(a=>a.name===account)&&!seen.has(key))add.push({id:uid("t"),type,name,cat,account,amount,date});else skipped++});
+  if(["Income","Expense","Refund"].includes(type)&&name&&amount>0&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&data.accounts.some(a=>a.name===account)&&!seen.has(key))add.push({id:uid("t"),type,name,cat,account,amount,date});else skipped++});
  if(confirm(`Import ${add.length} income/expense rows? ${skipped} skipped (duplicate, other type, unknown account or bad date).`)){data.tx.unshift(...add);persist()}}
 function loadSample(){if(confirm("Replace ALL your data with sample data?")){data={...seed(),v:3};persist()}}
 function wipe(){if(confirm("Delete ALL data and start empty?")){data={...structuredClone(EMPTY),v:3};persist()}}
@@ -290,6 +290,92 @@ async function onUser(u){user=u;ready=false;if(unsub){unsub();unsub=null}$("auth
    if(data.v!==3)localStorage.setItem("jas_before_v3",JSON.stringify(data))}
   ready=true;if(snap.exists&&snap.data().state){render();localStorage.setItem("moneta_demo",JSON.stringify(data));status("Synced · "+u.email)}else persist();unsub=ref().onSnapshot(s=>{if(s.metadata.hasPendingWrites||!s.exists||!s.data().state)return;const next=s.data().state;if(JSON.stringify(next)!==JSON.stringify(data)){data=next;render();localStorage.setItem("moneta_demo",JSON.stringify(data));status("Updated from another device")}})}
  catch(e){status("Not synced: "+e.message)}}
+
+/* ---------- enhancements ---------- */
+const owe=d=>sum(data.held.filter(h=>!h.done&&h.direction===d),h=>h.amount);
+function summary(){const sp=spending().filter(x=>x.split);return `<div class="two" style="margin-top:10px">`+[["Investment",invested()],["Money held",owe("Held for someone")],["Split: my share",sum(sp,x=>x.net)],["Split: yet to receive",sum(data.splits,s=>sum(s.people.filter(p=>!p.done),p=>p.share))],["Lent (pending)",owe("Lent")],["Borrowed (pending)",owe("Borrowed")]].map(([l,v])=>`<div class="stat"><small>${l}</small><b>${money(v)}</b></div>`).join("")+`</div>`}
+function timeOf(t){if(t.time)return t.time;const n=parseInt(String(t.id||"").split("_")[1]?.slice(0,8),36);return n>1.6e12?new Date(n).toTimeString().slice(0,5):"00:00"}
+function txRow(t,actions=true){const f=flows(t),tr=f.length===2,plus=f[0][1]>0,bal=(balances.get(t)||[]).map(([n,v,c])=>(tr?esc(n)+" ":"")+money(v)+(c?" due":"")).join(" · ");
+return `<div class="row"><div class="grow"><div style="display:flex;justify-content:space-between;gap:8px"><span><b>${esc(t.name)}</b> · ${esc(t.type)} · ${esc(t.cat||"Uncategorised")} · ${esc(t.account)}</span><b class="${tr?"":plus?"good":"bad"}" style="white-space:nowrap">${tr?"":plus?"+":"−"}${money(t.amount)}</b></div><small>${t.date.split("-").reverse().join("-")} ${timeOf(t)}${bal?" · Bal: "+bal:""}</small>${actions?`<div class="acts">${btn("✎ Edit",`editTx('${t.id}')`)+btn("⌫ Delete",`removeTx('${t.id}')`)}</div>`:""}</div></div>`}
+function editTx(id){const t=data.tx.find(x=>x.id===id);
+if(!t.settle&&data.splits.some(s=>s.id===t.splitId))return splitForm(t.splitId);
+const h=data.held.find(h=>h.id===t.heldId);if(!t.settle&&h&&!h.done)return heldForm(h.id);
+if(t.heldId||t.splitId||t.holdingId)return form("Edit date & time",[["date","Date","date",t.date],["time","Time","time",timeOf(t)]],v=>{if(!v.date)return "Pick a date.";t.date=v.date;t.time=v.time});
+txForm(t.type,t)}
+function match(t,q){const clean=s=>String(s).toLowerCase().replace(/[₹,]/g,""),s=data.splits.find(s=>s.id===t.splitId);return clean([t.name,t.cat,t.account,t.type,t.amount,t.date,...(s?s.people.map(p=>p.name):[])].join(" ")).includes(clean(q).trim())}
+
+screens.budgets=()=>{const block=(kind,period,title,label)=>{const list=spending(period);let lim=0,used=0;
+const items=data.budgets.map((b,i)=>({b,i})).filter(x=>(x.b.kind||"Variable")===kind).map(({b,i})=>{const mine=list.filter(x=>catKey(x.cat)===catKey(b.name)),net=sum(mine,x=>x.net),p=b.limit?net/b.limit*100:0;lim+=b.limit;used+=net;
+return row("",esc(b.name),`${money(net)} of ${money(b.limit)} · ${money(Math.abs(b.limit-net))} ${net>b.limit?"over":"left"}`,"",btn("✎ Edit",`budgetForm(${i})`)+btn("⌫ Delete",`removeAt('budgets',${i})`)+move("budgets",i),`<div style="display:flex;gap:8px;align-items:center"><div style="flex:1">${bar(p,p<=50?"good":p<=100?"warn":"bad")}</div><b>${Math.round(p)}%</b></div>`+(mine.some(x=>x.split)?`<small style="display:block">Before split <b>${money(sum(mine,x=>x.gross))}</b> → After split <b>${money(net)}</b></small><small style="display:block" class="warn">You should receive ${money(sum(mine,x=>x.pending))}</small>`:""))});
+return head(title,"＋ Add","budgetForm()")+`<div class="two" style="margin-bottom:10px"><div class="stat"><small>Total · ${label}</small><b>${money(lim)}</b></div><div class="stat"><small>Remaining</small><b class="${used>lim?"bad":"good"}">${money(lim-used)}</b></div></div>`+card(items,"No budgets yet.")};
+const y=month.slice(0,4);return monthBar()+block("Fixed",month,"Fixed · monthly",monthName(month))+block("Variable",y,"Variable · yearly",y)};
+
+screens.reminders=()=>{const inM=r=>{const d=r.due||r.doneAt;return d?d.startsWith(month):!r.done||month===today().slice(0,7)};
+const sec=(title,done)=>head(title,done?"":"＋ Add","reminderForm()")+card(data.reminders.filter(r=>!!r.done===done&&inM(r)).map(r=>row("◷",esc(r.title),r.due||"No date",r.amount?money(r.amount):"",btn(done?"Undo":"Done",`doneReminder('${r.id}')`)+btn("⌫ Delete",`remove('reminders','${r.id}')`))),done?"No completed reminders.":"Nothing pending.");
+return monthBar()+sec("Pending",false)+sec("Completed",true)};
+function doneReminder(id){const r=data.reminders.find(r=>r.id===id);r.done=!r.done;r.doneAt=r.done?today():"";persist()}
+TITLES.reminders="Reminders";
+
+let tab="People";const people=screens.people;
+screens.people=()=>{const chips=`<div class="chips">${["People","Lend","Borrow","Split","All"].map(x=>`<button class="chip ${x===tab?"on":""}" onclick="tab='${x}';render()">${x}</button>`).join("")}</div>`;
+if(tab==="All")return chips+card(ordered().reverse().filter(t=>["Lend","Borrow","Money Held","Split"].includes(t.type)).map(t=>txRow(t)),"Nothing yet.");
+if(tab==="Split")return chips+"<h2>Split expenses"+people().split("<h2>Split expenses")[1];
+if(tab!=="People"){const all=data.held;data.held=all.filter(h=>(h.direction==="Lent")===(tab==="Lend"));const html=people().split("<h2>Split expenses")[0];data.held=all;return chips+html.replace("Lent, borrowed & held",tab==="Lend"?"Lent":"Borrowed & held")}
+return chips+head("Contacts","＋ Add","contactForm()")+card(data.contacts.map(c=>{const same=n=>n.trim().toLowerCase()===c.name.toLowerCase(),h=lent=>sum(data.held.filter(h=>!h.done&&same(h.name)&&(h.direction==="Lent")===lent),h=>h.amount),get=h(true)+sum(data.splits,s=>sum(s.people.filter(p=>!p.done&&same(p.name)),p=>p.share));return row("👤",esc(c.name),`To receive ${money(get)} · To give ${money(h(false))}`,"",ed("contactForm",c.id,"contacts"))}),"Save names here to get suggestions in splits.")};
+function contactForm(id){const c=data.contacts.find(x=>x.id===id);form(c?"Edit contact":"Add contact",[["name","Name","text",c?.name]],v=>{if(!v.name)return "Enter a name.";upsert("contacts",c,{name:v.name})})}
+const baseForm=form;form=(...a)=>{baseForm(...a);$("contacts").innerHTML=[...new Set([...data.contacts,...data.held,...data.splits.flatMap(s=>s.people)].map(x=>x.name))].map(n=>`<option value="${esc(n)}">`).join("");if(/Lend|Edit entry/.test(a[0]))$("i_name").setAttribute("list","contacts")};
+
+const thisMonth=()=>today().slice(0,7);
+function rstat(r){const m=thisMonth();return (r.until?`${r.from} to ${r.until} · `:"")+(r.until&&m>r.until?"ended":r.from>m?"starts "+r.from:r.last===m?"done this month":"pending")}
+
+/* ---------- categories & insights ---------- */
+const DEFCATS=[...CATS];
+function syncCats(){if(!data.categories?.length){const names=[...new Set([...DEFCATS,...(data.budgets||[]).map(b=>b.name)])];data.categories=names.map((n,i)=>({id:"cat"+i,name:n,kind:(data.budgets||[]).find(b=>b.name===n)?.kind||(["Rent","EMI","Bills"].includes(n)?"Fixed":"Variable")}))}CATS.splice(0,CATS.length,...data.categories.map(c=>c.name))}
+const baseRender=render;render=()=>{syncCats();baseRender()};
+const kindOf=n=>data.categories.find(c=>catKey(c.name)===catKey(n))?.kind||"Variable";
+screens.categories=()=>`<div class="two">`+["Fixed","Variable"].map(k=>`<div>${head(k,"＋ Add",`catForm('','${k}')`)}<div class="card">${data.categories.filter(c=>c.kind===k).map(c=>`<div class="row"><div class="grow">${esc(c.name)}</div>${btn("✎",`catForm('${c.id}')`)+btn("⌫",`remove('categories','${c.id}')`)}</div>`).join("")}</div></div>`).join("")+`</div>`;
+function catForm(id,kind){const c=data.categories.find(x=>x.id===id);form(c?"Edit category":"Add category",[["name","Name","text",c?.name],["kind","Type","select",c?.kind||kind,["Fixed","Variable"]]],v=>{if(!v.name)return "Enter a name.";if(data.categories.some(x=>x!==c&&catKey(x.name)===catKey(v.name)))return "That category already exists.";
+if(c){[...data.tx,...data.recurring].forEach(x=>{if(x.cat===c.name)x.cat=v.name});data.budgets.forEach(b=>{if(catKey(b.name)===catKey(c.name)){b.name=v.name;b.kind=v.kind}})}upsert("categories",c,{name:v.name,kind:v.kind})})}
+TITLES.categories="Categories";
+
+const baseInsights=screens.insights;
+screens.insights=()=>{const inc=income(),exp=spent(),list=spending(),w=worth(),y=month.slice(0,4),now=today(),pct=(a,b)=>b?Math.round(a/b*100)+"%":"–";
+const prev=[-3,-2,-1].map(n=>monthShift(month,n)),used=prev.filter(m=>spent(m)>0),avg=used.length?sum(used,spent)/used.length:0;
+const line=(t,s,v)=>row("",t,s,v),box=(title,items,empty="No data yet.")=>head(title)+card(items,empty);
+const elapsed=Math.round((new Date(now)-new Date(now.slice(0,4)+"-01-01"))/864e5+1)/365*100;
+const yr=spending(y),pace=data.budgets.filter(b=>b.kind!=="Fixed").map(b=>{const p=b.limit?sum(yr.filter(x=>catKey(x.cat)===catKey(b.name)),x=>x.net)/b.limit*100:0,e=y<now.slice(0,4)?100:y>now.slice(0,4)?0:elapsed;return line(esc(b.name),`${Math.round(p)}% used · ${Math.round(e)}% of year gone`,p>e?'<span class="bad">Ahead</span>':'<span class="good">On track</span>')});
+const jumps=[...new Set(list.map(x=>x.cat))].map(c=>{const v=sum(list.filter(x=>x.cat===c),x=>x.net),a=used.length?sum(used.flatMap(m=>spending(m)).filter(x=>x.cat===c),x=>x.net)/used.length:0;return {c,v,a,d:v-a}}).filter(x=>used.length&&x.d>0).sort((a,b)=>b.d-a.d).slice(0,5).map(x=>line(esc(x.c),`Average ${money(round(x.a))}`,"+"+money(round(x.d))));
+const committed=sum(list.filter(x=>kindOf(x.cat)==="Fixed"),x=>x.net)+sum(data.recurring.filter(r=>r.type==="Invest"&&(!r.from||r.from<=month)&&(!r.until||month<=r.until)),r=>r.amount);
+const end=new Date(Date.now()+30*864e5).toISOString().slice(0,10),due=w.card+sum(data.recurring.filter(r=>r.type!=="Income"&&(!r.from||r.from<=end.slice(0,7))&&(!r.until||now.slice(0,7)<=r.until)),r=>r.amount)+sum(data.reminders.filter(r=>!r.done&&r.due&&r.due<=end),r=>r.amount);
+const dated=k=>data.tx.find(t=>!t.settle&&k(t))?.date||"";
+const pend=[...data.held.filter(h=>!h.done).map(h=>({n:h.name,a:h.amount,k:h.direction==="Lent"?"To receive":"To give",d:dated(t=>t.heldId===h.id)})),...data.splits.flatMap(s=>s.people.filter(p=>!p.done).map(p=>({n:p.name,a:p.share,k:"To receive",d:dated(t=>t.splitId===s.id)})))].sort((a,b)=>a.d.localeCompare(b.d)).map(x=>line(esc(x.n),`${x.k} · since ${x.d||"–"}`,money(x.a)));
+const old=baseInsights().replace(monthBar(),"").split("<h2>Compared")[0];
+return monthBar()+box("This month",[line("Cash flow","Income − expenses − investments",money(round(inc-exp-invested()))),line("Committed","Fixed costs + SIPs, share of income",pct(committed,inc))])
++box("Savings rate",[-5,-4,-3,-2,-1,0].map(n=>{const m=monthShift(month,n);return line(monthName(m),"",pct(income(m)-spent(m),income(m)))}))
++box("Yearly budget pace",pace,"No variable budgets.")+box("Above 3-month average",jumps,"Nothing above average.")
++box("Today's position",[line("Dues in 30 days",`Bank & cash ${money(w.bank)}`,`<span class="${due>w.bank?"bad":"good"}">${money(round(due))}</span>`),line("Emergency cover","At your recent monthly spend",avg?(w.bank/avg).toFixed(1)+" months":"–")])
++box("Pending, oldest first",pend,"Nothing pending.")+old};
+
+/* ---------- calendar ---------- */
+let calView="Month",calDay=today();
+const recurOn=d=>{const m=d.slice(0,7),last=new Date(+m.slice(0,4),+m.slice(5),0).getDate();return data.recurring.filter(r=>Math.min(r.day,last)===+d.slice(8)&&(!r.from||r.from<=m)&&(!r.until||m<=r.until))};
+const short=n=>{const a=Math.abs(n);return (n<0?"−":"")+(a>=1e5?+(a/1e5).toFixed(1)+"L":a>=1e3?+(a/1e3).toFixed(1)+"k":Math.round(a))};
+const dayExp=list=>sum(list.filter(t=>!t.settle&&["Expense","Split","Refund"].includes(t.type)),t=>{const s=t.type==="Split"&&data.splits.find(s=>s.id===t.splitId);return s?myShare(s):t.type==="Refund"?-t.amount:t.amount});
+function grid(m,mini){const first=new Date(+m.slice(0,4),+m.slice(5)-1,1).getDay(),last=new Date(+m.slice(0,4),+m.slice(5),0).getDate();
+let h=["S","M","T","W","T","F","S"].map(x=>`<small>${x}</small>`).join("")+"<span></span>".repeat(first);
+for(let i=1;i<=last;i++){const d=m+"-"+String(i).padStart(2,"0"),tx=data.tx.filter(t=>t.date===d),inc=sum(tx.filter(t=>t.type==="Income"),t=>t.amount),exp=dayExp(tx);
+const icons=(data.reminders.some(r=>r.due===d)?"🔔":"")+(recurOn(d).length?"🔁":"");
+const extra=mini?(inc?'<i class="good">●</i>':"")+(exp?'<i class="bad">●</i>':"")+(tx.length&&!inc&&!exp?"<i>●</i>":""):(inc?`<i class="good">+${short(inc)}</i>`:"")+(exp?`<i class="bad">−${short(exp)}</i>`:"");
+h+=`<button class="${d===calDay?"sel":d===today()?"now":""}" onclick="calDay='${d}';render()">${i}<i>${icons}</i>${extra}</button>`}
+return `<div class="cal${mini?" mini":""}">${h}</div>`}
+screens.calendar=()=>{const y=month.slice(0,4),yearly=calView==="Year";
+const chips=`<div class="chips">${["Month","Year"].map(v=>`<button class="chip ${v===calView?"on":""}" onclick="calView='${v}';render()">${v}ly</button>`).join("")}</div>`;
+const body=yearly?`<div class="monthbar"><button aria-label="Previous year" onclick="month=monthShift(month,-12);render()">‹</button><b>${y}</b><button aria-label="Next year" onclick="month=monthShift(month,12);render()">›</button></div><div class="two">${Array.from({length:12},(_,i)=>{const m=y+"-"+String(i+1).padStart(2,"0");return `<div class="card" style="padding:6px;margin:0"><b>${monthName(m).split(" ")[0]}</b>${grid(m,true)}</div>`}).join("")}</div>`:monthBar()+`<div class="card" style="padding:8px">${grid(month)}</div>`;
+const items=[...data.reminders.filter(r=>r.due===calDay).map(r=>row("🔔",esc(r.title),r.done?"Completed":"Pending",r.amount?money(r.amount):"",btn(r.done?"Undo":"Done",`doneReminder('${r.id}')`))),
+...recurOn(calDay).map(r=>row("🔁",esc(r.name),`Recurring ${r.type}`,money(r.amount),calDay.startsWith(thisMonth())&&r.last!==thisMonth()?btn("Record",`recordRecurring('${r.id}')`,"primary"):"")),
+...ordered().filter(t=>t.date===calDay).map(t=>txRow(t))];
+return chips+body+head(calDay.split("-").reverse().join("-"))+card(items,"Nothing on this date.")};
+TITLES.calendar="Calendar";
 
 setTheme(localStorage.getItem("moneta_theme")||"light");
 if(localStorage.getItem("moneta_demo")&&data.v!==3)localStorage.setItem("jas_before_v3",localStorage.getItem("moneta_demo"));
